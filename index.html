@@ -1,0 +1,129 @@
+from flask import Flask, render_template_string, request, send_file
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+import io
+import os
+
+app = Flask(__name__)
+
+THEMES = {
+    "blue": {"t_bg": [12, 36, 97], "c_bg": [255, 255, 255], "text": [255, 255, 255]},
+    "black": {"t_bg": [0, 0, 0], "c_bg": [255, 255, 255], "text": [255, 255, 255]},
+    "green": {"t_bg": [0, 100, 0], "c_bg": [255, 255, 255], "text": [255, 255, 255]},
+    "yellow": {"t_bg": [255, 255, 0], "c_bg": [0, 100, 0], "text": [0, 100, 0]}
+}
+
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="kaa">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slayd AI | Iskender Jalg'asbae</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root { --bg: #0b0d11; --card-bg: #161922; --accent: #7c3aed; --text: #f3f4f6; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { background-color: var(--bg); color: var(--text); padding: 20px; }
+        .container { max-width: 600px; margin: 0 auto; background: var(--card-bg); padding: 30px; border-radius: 24px; border: 1px solid rgba(255,255,255,0.1); }
+        h1 { text-align: center; margin-bottom: 25px; background: linear-gradient(45deg, #a78bfa, #f472b6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        label { display: block; margin-bottom: 8px; font-weight: 600; font-size: 0.85rem; color: #9ca3af; }
+        input, textarea, select { width: 100%; padding: 12px; margin-bottom: 15px; border-radius: 10px; border: 1px solid #333; background: #0b0d11; color: white; }
+        .file-input { border: 2px dashed #333; padding: 20px; text-align: center; cursor: pointer; margin-bottom: 15px; }
+        button { width: 100%; padding: 15px; background: var(--accent); color: white; border: none; border-radius: 12px; font-weight: 700; cursor: pointer; transition: 0.3s; }
+        button:hover { background: #9061f9; transform: translateY(-2px); }
+        .footer { text-align: center; margin-top: 20px; font-size: 0.75rem; color: #4b5563; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Slayd AI Generator</h1>
+        <form action="/generate" method="POST" enctype="multipart/form-data">
+            <label>Mavzu (Tema)</label>
+            <input type="text" name="tema" required>
+            
+            <label>Reje (Plan)</label>
+            <textarea name="reja" rows="2"></textarea>
+            
+            <label>Asosiy Matn</label>
+            <textarea name="matn" rows="4" required></textarea>
+            
+            <label>Rasim qosıw (Ixtiyoriy)</label>
+            <input type="file" name="photo" accept="image/*" class="file-input">
+            
+            <label>Dizayn tańlań</label>
+            <select name="theme">
+                <option value="blue">Kók-Oq</option>
+                <option value="black">Qara-Oq</option>
+                <option value="green">Jasıl-Oq</option>
+                <option value="yellow">Sarı-Jasıl</option>
+            </select>
+            
+            <button type="submit"><i class="fas fa-magic"></i> PPTX Jaratiw</button>
+        </form>
+        <div class="footer">Iskender Jalg'asbae © 2026</div>
+    </div>
+</body>
+</html>
+"""
+
+def apply_style(shape, size, color, bold=False, align=PP_ALIGN.CENTER):
+    if not shape.has_text_frame: return
+    shape.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    for paragraph in shape.text_frame.paragraphs:
+        paragraph.alignment = align
+        for run in paragraph.runs:
+            run.font.size = size
+            run.font.bold = bold
+            run.font.color.rgb = RGBColor(*color)
+
+@app.route('/')
+def index():
+    return render_template_string(HTML_TEMPLATE)
+
+@app.route('/generate', methods=['POST'])
+def generate():
+    data = request.form
+    photo = request.files.get('photo')
+    th = THEMES[data.get('theme', 'blue')]
+    
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.33), Inches(7.5)
+
+    # 1. Tema Slide
+    s1 = prs.slides.add_slide(prs.slide_layouts[6])
+    s1.background.fill.solid()
+    s1.background.fill.fore_color.rgb = RGBColor(*th['t_bg'])
+    t1 = s1.shapes.add_textbox(Inches(1), Inches(2.25), Inches(11.33), Inches(3))
+    t1.text = data.get('tema').upper()
+    apply_style(t1, Pt(44), th['text'], True)
+
+    # 2. Content Slide
+    s2 = prs.slides.add_slide(prs.slide_layouts[6])
+    s2.background.fill.solid()
+    s2.background.fill.fore_color.rgb = RGBColor(*th['c_bg'])
+    
+    # Eger rasim bolsa tekstti shepke, rasimdi ońǵa qoyamız
+    if photo and photo.filename != '':
+        img_data = io.BytesIO(photo.read())
+        s2.shapes.add_picture(img_data, Inches(7.5), Inches(1.5), width=Inches(5))
+        t2 = s2.shapes.add_textbox(Inches(0.5), Inches(1), Inches(6.5), Inches(5.5))
+        t2.text = data.get('matn')
+        apply_style(t2, Pt(20), [0, 0, 0], align=PP_ALIGN.LEFT)
+    else:
+        t2 = s2.shapes.add_textbox(Inches(1), Inches(1), Inches(11.33), Inches(5.5))
+        t2.text = data.get('matn')
+        apply_style(t2, Pt(24), [0, 0, 0], align=PP_ALIGN.CENTER)
+
+    output = io.BytesIO()
+    prs.save(output)
+    output.seek(0)
+    
+    return send_file(output, as_attachment=True, download_name="Slayd_AI.pptx")
+
+# Vercel ushın
+app = app
+
